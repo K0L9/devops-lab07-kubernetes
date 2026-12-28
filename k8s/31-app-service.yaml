@@ -1,12 +1,14 @@
-# Stały adres dla podów aplikacji. ClusterIP = dostęp tylko z wnętrza klastra (punkt 2b).
+# Stały adres dla podów aplikacji. Najpierw był to ClusterIP (tylko wnętrze klastra, punkt 2b),
+# teraz NodePort: port 30070 na każdym węźle, czyli http://localhost:8087 (punkt 2c).
 apiVersion: v1
 kind: Service
 metadata:
   name: notes-app
   namespace: lab07
 spec:
-  type: ClusterIP
+  type: NodePort
   selector: { app: notes-app }
   ports:
     - port: 80
       targetPort: 5000
+      nodePort: 30070          # mapowanie na Windows: kind/kind-config.yaml

@@ -1,0 +1,22 @@
+# Generator ruchu do testu HPA (punkt 5c): 10 równoległych pętli z zapytaniami do aplikacji.
+# Start:  kubectl apply -f load/load-generator.yaml
+# Stop:   kubectl delete -f load/load-generator.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: load-generator
+  namespace: lab07
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: load
+      image: nginx:1.27-alpine      # obraz zawiera curl
+      command: ["sh", "-c"]
+      args:
+        - |
+          for i in $(seq 10); do
+            while true; do curl -s -o /dev/null http://notes-app/api/notes; done &
+          done
+          wait
+      resources:
+        limits: { cpu: "1", memory: 128Mi }
