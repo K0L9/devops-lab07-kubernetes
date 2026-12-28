@@ -1,0 +1,21 @@
+# Lokalny klaster Kubernetes w Dockerze (kind): 1 węzeł sterujący + 2 robocze.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: lab07
+# Docker Desktop (WSL2) działa tu z cgroup v1, a kubelet od wersji 1.35 domyślnie
+# odmawia wtedy startu -> jawnie na to pozwalamy (tylko środowisko lokalne).
+kubeadmConfigPatches:
+  - |
+    kind: KubeletConfiguration
+    failCgroupV1: false
+nodes:
+  - role: control-plane
+    labels:
+      ingress-ready: "true"        # tu uruchomi się Ingress Controller
+    extraPortMappings:             # port węzła -> port na Windows
+      - { containerPort: 30070, hostPort: 8087, protocol: TCP }   # Service NodePort
+      - { containerPort: 80,    hostPort: 8088, protocol: TCP }   # Ingress
+  - role: worker
+    labels:
+      lab07/storage: "true"        # na tym węźle leżą dane PostgreSQL (PersistentVolume)
+  - role: worker

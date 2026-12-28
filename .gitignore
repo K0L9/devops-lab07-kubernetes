@@ -1,0 +1,11 @@
+# sekrety – w repo jest tylko secret.env.example
+secret.env
+# artefakty
+__pycache__/
+*.pyc
+.pytest_cache/
+*.aux
+*.log
+*.out
+*.toc
+sprawozdanie/*.pdf

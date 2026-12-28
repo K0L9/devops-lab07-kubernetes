@@ -1,0 +1,24 @@
+# Reguły routingu (punkt 2d): jeden port, a o wyborze usługi decyduje nazwa hosta.
+# Nazwy *.localhost wskazują na 127.0.0.1, więc nie trzeba zmieniać pliku hosts.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: lab07-ingress
+  namespace: lab07
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: notes.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: notes-app, port: { number: 80 } }
+    - host: adminer.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: adminer, port: { number: 80 } }

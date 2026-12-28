@@ -1,0 +1,15 @@
+# Jawna konfiguracja aplikacji (punkt 3a). Hasło do bazy jest w Secret "db-secret".
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: lab07
+data:
+  APP_ENV: "kubernetes"
+  APP_COLOR: "blue"
+  LOG_LEVEL: "INFO"
+  WELCOME_MESSAGE: "Witaj w klastrze lab07"
+  DB_HOST: "postgres"        # nazwa Service bazy = nazwa DNS w klastrze
+  DB_PORT: "5432"
+  POSTGRES_DB: "appdb"
+  POSTGRES_USER: "appuser"

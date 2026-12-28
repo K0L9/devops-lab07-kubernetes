@@ -1,0 +1,35 @@
+# Panel bazy danych – druga usługa, żeby Ingress miał między czym rozdzielać ruch.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adminer
+  namespace: lab07
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: adminer }
+  template:
+    metadata:
+      labels: { app: adminer }
+    spec:
+      containers:
+        - name: adminer
+          image: adminer:4
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ADMINER_DEFAULT_SERVER, value: postgres }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: adminer
+  namespace: lab07
+spec:
+  selector: { app: adminer }
+  ports:
+    - port: 80
+      targetPort: 8080

@@ -1,0 +1,12 @@
+# Stały adres dla podów aplikacji. ClusterIP = dostęp tylko z wnętrza klastra (punkt 2b).
+apiVersion: v1
+kind: Service
+metadata:
+  name: notes-app
+  namespace: lab07
+spec:
+  type: ClusterIP
+  selector: { app: notes-app }
+  ports:
+    - port: 80
+      targetPort: 5000

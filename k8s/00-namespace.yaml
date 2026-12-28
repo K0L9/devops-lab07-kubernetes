@@ -1,0 +1,5 @@
+# Osobna przestrzeń nazw – zasoby projektu są odizolowane od reszty klastra (punkt 5b).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab07

@@ -1,0 +1,41 @@
+# Aplikacja Flask: 3 repliki, konfiguracja z ConfigMap i Secret (punkty 2a i 3c).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notes-app
+  namespace: lab07
+spec:
+  replicas: 3                     # równe minReplicas w HPA
+  selector:
+    matchLabels: { app: notes-app }
+  template:
+    metadata:
+      labels: { app: notes-app }
+    spec:
+      containers:
+        - name: app
+          image: lab07-app:1.0.0
+          imagePullPolicy: IfNotPresent      # obraz wgrany przez "kind load"
+          ports:
+            - containerPort: 5000
+          envFrom:                           # wszystkie klucze jako zmienne środowiskowe
+            - configMapRef: { name: app-config }
+            - secretRef: { name: db-secret }
+          env:
+            - name: NODE_NAME                # na którym węźle działa pod
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+          startupProbe:                      # do 60 s na start (oczekiwanie na bazę)
+            httpGet: { path: /live, port: 5000 }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:                    # brak bazy -> pod nie dostaje ruchu
+            httpGet: { path: /health, port: 5000 }
+            periodSeconds: 5
+            timeoutSeconds: 4
+          livenessProbe:                     # brak odpowiedzi -> restart kontenera
+            httpGet: { path: /live, port: 5000 }
+            periodSeconds: 10
+            timeoutSeconds: 4
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }    # HPA liczy % od requests.cpu
+            limits: { cpu: 500m, memory: 192Mi }

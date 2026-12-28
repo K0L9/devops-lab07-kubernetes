@@ -1,0 +1,34 @@
+# Trwałe dane bazy (punkt 5a).
+# PersistentVolume = kawałek dysku w klastrze (zasób klastra, bez namespace).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: lab07-postgres-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteOnce]              # zapis z jednego węzła naraz
+  persistentVolumeReclaimPolicy: Retain     # po usunięciu PVC dane zostają
+  storageClassName: lab07-manual            # łączy ten PV z PVC poniżej
+  hostPath:
+    path: /var/lab07-postgres
+    type: DirectoryOrCreate
+  # hostPath to katalog konkretnego węzła, więc pod z bazą musi trafić właśnie tam
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - { key: lab07/storage, operator: In, values: ["true"] }
+---
+# PersistentVolumeClaim = "zamówienie" na dysk, którego używa pod.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: lab07
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: lab07-manual
+  resources:
+    requests:
+      storage: 1Gi

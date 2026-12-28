@@ -1,0 +1,14 @@
+# Ingress Controller (nginx) w wersji dla kind: kubectl apply -k addons/ingress-nginx
+# Projekt ingress-nginx zakończono w 2026 r. (v1.15.1 to ostatnie wydanie) – wystarcza do nauki,
+# na produkcji należy wybrać utrzymywany kontroler albo Gateway API.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/kind/deploy.yaml
+patches:
+  # tylko węzeł z portem 80 wystawionym na Windows (kind/kind-config.yaml)
+  - target: { kind: Deployment, name: ingress-nginx-controller }
+    patch: |
+      - op: add
+        path: /spec/template/spec/nodeSelector/ingress-ready
+        value: "true"
