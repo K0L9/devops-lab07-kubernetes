@@ -232,18 +232,6 @@ z punktu 4d, na istniejącym klastrze, zajęło to 31 s.
 
 \shot[0.6]{lab07_16_github.png}{Repozytorium projektu na GitHub}
 
-\section{Napotkane problemy i rozwiązania}
-\begin{itemize}
-  \item \textbf{Kubelet a cgroup v1.} Docker Desktop na tym komputerze używa cgroup v1, a nowe wersje Kubernetesa domyślnie
-        odmawiają wtedy startu. Problem znałem z Lab4, więc od razu ustawiłem \texttt{failCgroupV1: false}.
-  \item \textbf{\texttt{kind load} nie wgrał obrazów z Docker Hub} (\texttt{content digest not found}). Są one
-        wieloplatformowe, a Docker przechowuje lokalnie tylko wariant dla jednej architektury. Węzły pobrały je
-        bezpośrednio z Docker Hub. Obraz własnej aplikacji wgrał się poprawnie.
-  \item \textbf{Ingress zwracał 404 tuż po utworzeniu.} Kontroler potrzebuje chwili na wczytanie reguł. Po kilku sekundach
-        adresy działały bez żadnych zmian.
-  \item \textbf{NodePort pozornie nie rozkładał ruchu.} \texttt{Invoke-RestMethod} utrzymuje jedno połączenie, a Service
-        wybiera pod dla połączenia, nie dla żądania. Osobne wywołania \texttt{curl} trafiały już do różnych podów.
-\end{itemize}
 
 \section{Wnioski}
 \begin{itemize}
