@@ -1,0 +1,262 @@
+% Sprawozdanie – DevOps, Laboratorium 7 (Kubernetes). Kompilacja: pdflatex x2
+\documentclass[11pt,a4paper]{article}
+\usepackage{../../tools/latex/devops-raport}
+
+\labnum{7}
+\labtopic{Orkiestracja aplikacji\\[4pt] w środowisku Kubernetes}
+\labdate{28 grudnia 2026}
+\labrepo{https://github.com/K0L9/devops-lab07-kubernetes}{github.com/K0L9/devops-lab07-kubernetes}
+
+\lstdefinelanguage{k8s}{morekeywords={kind,metadata,spec,type,replicas,selector,template,containers,name,image,ports,port,targetPort,nodePort,envFrom,configMapRef,secretRef,startupProbe,readinessProbe,livenessProbe,httpGet,resources,requests,limits,rules,host,backend,service,capacity,accessModes,storageClassName,hostPath,persistentVolumeReclaimPolicy,minReplicas,maxReplicas,metrics,data},
+  sensitive=true, morecomment=[l]{\#}, morestring=[b]"}
+
+\begin{document}
+\maketitlepage
+
+\section{Cel ćwiczenia}
+Celem ćwiczenia było uruchomienie aplikacji z bazą danych w klastrze Kubernetes i poznanie podstawowych zasobów:
+Deployment, Service, ConfigMap i Secret. Dodatkowo skonfigurowałem Ingress, trwały wolumen, własny Namespace
+i autoskalowanie, a działanie każdego elementu sprawdziłem w praktyce.
+
+\section{Środowisko}
+\begin{table}[H]\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Element} & \textbf{Wersja / wartość} \\
+\midrule
+System operacyjny & Windows 11 Pro (10.0.26300), Docker Desktop 27.2.0 \\
+Klaster & kind 0.33.0, Kubernetes 1.37.0 (1 węzeł sterujący, 2 robocze) \\
+Klient & kubectl 1.30.2 \\
+Dodatki klastra & ingress-nginx 1.15.1, metrics-server 0.9.2 \\
+Aplikacja & Python 3.12, Flask 3.1, gunicorn 23, PostgreSQL 16 \\
+\midrule
+Repozytorium & \repolink \\
+\bottomrule
+\end{tabular}
+\caption{Środowisko pracy}
+\end{table}
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,>=Stealth,
+  b/.style={draw,rounded corners=2pt,align=center,minimum height=9mm,inner sep=4pt,fill=codebg}]
+  \node[b] (np) at (0,1.6) {\texttt{localhost:8087}\\NodePort 30070};
+  \node[b] (in) at (0,-0.6) {\texttt{*.localhost:8088}\\Ingress (nginx)};
+  \node[b] (svc) at (4.4,1.6) {Service\\\texttt{notes-app}};
+  \node[b] (pods) at (8.2,1.6) {3--8 podów\\Flask (HPA)};
+  \node[b] (adm) at (4.4,-0.6) {Service i pod\\\texttt{adminer}};
+  \node[b] (db) at (12.2,1.6) {Service i pod\\\texttt{postgres}};
+  \node[b] (pv) at (12.2,-0.6) {PVC $\to$ PV\\1 GiB};
+  \node[b] (cfg) at (8.2,-0.6) {ConfigMap\\Secret};
+  \draw[->] (np)--(svc); \draw[->] (in)--(svc); \draw[->] (in)--(adm);
+  \draw[->] (svc)--(pods); \draw[->] (pods)--(db); \draw[->] (db)--(pv);
+  \draw[->,dashed] (cfg)--(pods); \draw[->,dashed] (cfg)--(db);
+\end{tikzpicture}
+\caption{Zasoby projektu w Namespace \texttt{lab07}}
+\end{figure}
+
+\section{Realizacja}
+
+\subsection{Przygotowanie środowiska (punkt 1)}
+
+\paragraph{1a. Klaster.} Wybrałem \texttt{kind}, bo uruchamia węzły klastra jako zwykłe kontenery Dockera i pozwala
+utworzyć ich kilka. Dzięki temu widać, jak Kubernetes rozkłada pody między węzły. Konfiguracja jest w pliku
+\texttt{kind/kind-config.yaml}. Wystawia on też na Windows port 8087 (NodePort) i 8088 (Ingress).
+\begin{lstlisting}[language=bash]
+kind create cluster --config kind/kind-config.yaml
+\end{lstlisting}
+
+\paragraph{1b. Weryfikacja.} Wszystkie trzy węzły mają stan \texttt{Ready}.
+
+\shot[0.85]{lab07_01_klaster.png}{Węzły klastra \texttt{lab07} i ich zużycie zasobów (klaster \texttt{lab04} pochodzi z wcześniejszego laboratorium)}
+
+\paragraph{1c. Przykładowa aplikacja.} Na próbę uruchomiłem serwer nginx jedną komendą. \texttt{kubectl port-forward}
+tworzy tymczasowy tunel do poda, więc stronę można sprawdzić bez konfigurowania sieci.
+
+\shot[0.85]{lab07_02_przykladowa.png}{Przykładowy serwer nginx uruchomiony w klastrze}
+
+\subsection{Eksponowanie usług (punkt 2)}
+
+\paragraph{2a. Deployment.} Właściwa aplikacja to REST API z poprzednich laboratoriów. Dodałem do niej \texttt{/config}
+(pokazuje odczytaną konfigurację) i \texttt{/live} (sprawdza sam proces). Deployment utrzymuje trzy repliki, a stan
+każdej kontrolują sondy:
+\begin{lstlisting}[language=k8s,caption={\texttt{k8s/30-app-deployment.yaml} (fragment, skrócony)}]
+spec:
+  replicas: 3
+  template:
+    spec:
+      containers:
+        - name: app
+          image: lab07-app:1.0.0
+          startupProbe:                      # do 60 s na start
+            httpGet: { path: /live, port: 5000 }
+          readinessProbe:                    # brak bazy -> pod nie dostaje ruchu
+            httpGet: { path: /health, port: 5000 }
+          livenessProbe:                     # brak odpowiedzi -> restart kontenera
+            httpGet: { path: /live, port: 5000 }
+\end{lstlisting}
+Sondy celowo pytają o różne rzeczy. Awaria bazy ma odciąć ruch od poda, ale nie powinna go restartować, bo restart
+aplikacji nie naprawi bazy.
+
+\shot[0.85]{lab07_03_deployment.png}{Trzy repliki aplikacji rozłożone na dwóch węzłach roboczych}
+
+\paragraph{2b. Service typu ClusterIP.} Pody mają zmienne adresy IP, dlatego dostęp do nich daje Service ze stałą nazwą
+\texttt{notes-app}. Komunikację sprawdziłem z osobnego poda \texttt{test}: nazwa działa, a kolejne żądania trafiają do różnych
+replik. Z Windows usługa jest niedostępna, zgodnie z założeniem tego typu.
+
+\shot[0.85]{lab07_04_clusterip.png}{ClusterIP: dostęp z wnętrza klastra i brak dostępu z Windows}
+
+\paragraph{2c. Service typu NodePort.} Po zmianie typu ten sam Service jest dostępny na porcie 30070 każdego węzła, czyli
+w Windows pod adresem \texttt{localhost:8087}. Adres wewnętrzny (ClusterIP) nadal działa.
+
+\shot[0.85]{lab07_05_nodeport.png}{Zmiana typu na NodePort i dostęp spoza klastra. Zrzut wykonałem po powtórnym \texttt{apply}, stąd komunikat \texttt{unchanged}}
+
+\paragraph{2d. Ingress.} NodePort wymaga osobnego portu dla każdej usługi. Ingress przyjmuje cały ruch na jednym porcie
+i wybiera usługę według nazwy hosta. Jako drugą usługę dodałem panel bazy Adminer:
+\begin{lstlisting}[language=k8s,caption={\texttt{k8s/41-ingress.yaml} (fragment)}]
+rules:
+  - host: notes.localhost
+    http:
+      paths:
+        - path: /
+          pathType: Prefix
+          backend:
+            service: { name: notes-app, port: { number: 80 } }
+  - host: adminer.localhost      # druga reguła -> service: adminer
+\end{lstlisting}
+Nazwy \texttt{*.localhost} wskazują na własny komputer, więc nie trzeba było zmieniać pliku \texttt{hosts}. Host bez reguły
+dostaje odpowiedź 404.
+
+\shot[0.85]{lab07_06_ingress.png}{Reguły Ingress i routing według nazwy hosta}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.49\linewidth]{lab07_06a_notes.png}\hfill
+\includegraphics[width=0.49\linewidth]{lab07_06b_adminer.png}
+\caption{Dwie aplikacje na tym samym porcie 8088: \texttt{notes.localhost} i \texttt{adminer.localhost}}
+\end{figure}
+
+Projekt ingress-nginx został zakończony w 2026 r. i nie dostaje już poprawek. Do ćwiczenia wystarcza, ale na produkcji
+należałoby wybrać rozwijany kontroler (np. Traefik) albo nowsze Gateway API.
+
+\subsection{Konfiguracja i współdzielenie informacji (punkt 3)}
+
+\paragraph{3a. ConfigMap.} \texttt{app-config} przechowuje jawne parametry: środowisko, poziom logów, tekst powitania, kolor
+strony oraz adres i nazwę bazy. Korzystają z niej i aplikacja, i PostgreSQL, więc obie strony mają zawsze te same wartości.
+
+\needspace{7\baselineskip}
+\paragraph{3b. Secret.} Hasło do bazy jest w Secret \texttt{db-secret}. Utworzyłem go z lokalnego pliku, który jest
+wykluczony z repozytorium:
+\begin{lstlisting}[language=bash]
+kubectl -n lab07 create secret generic db-secret --from-env-file=secret.env
+\end{lstlisting}
+Secret jest domyślnie tylko zakodowany w base64, a nie zaszyfrowany. Kto może go odczytać z klastra, pozna hasło, dlatego
+manifestu z hasłem nie należy umieszczać w git.
+
+\paragraph{3c--d. Użycie i test.} Deployment wczytuje oba zasoby jako zmienne środowiskowe przez \texttt{envFrom}.
+Endpoint \texttt{/config} zwraca wartości z ConfigMap, a o haśle mówi tylko, że jest ustawione. Jego poprawność potwierdza
+udane połączenie z bazą, widoczne w logach.
+
+\shot[0.8]{lab07_07_konfiguracja.png}{ConfigMap i Secret w klastrze oraz wartości odczytane przez aplikację}
+
+Sprawdziłem też zmianę konfiguracji. Po edycji ConfigMap aplikacja nadal używała starych wartości, bo zmienne środowiskowe
+są ustawiane tylko przy starcie kontenera. Nowe pojawiły się po \texttt{kubectl rollout restart}, który wymienia pody
+stopniowo. Obrazu nie trzeba było budować ponownie.
+
+\shot[0.85]{lab07_08_zmiana_configmap.png}{Zmiana ConfigMap działa dopiero po restarcie podów}
+
+\shot[0.55]{lab07_08a_green.png}{Strona aplikacji po zmianie konfiguracji}
+
+\subsection{Obsługa kubectl (punkt 4)}
+
+\paragraph{4a--b. Lista podów i logi.} Opcja \texttt{-A} pokazuje pody ze wszystkich przestrzeni nazw, także systemowe.
+Logi można czytać z wielu replik naraz, wybierając pody po etykiecie. Widać w nich odpowiedzi 503 z chwili, gdy baza była
+wyłączona podczas testu z punktu 5a.
+
+\shot[0.85]{lab07_10_pods_logi.png}{Wszystkie pody w klastrze i logi trzech replik aplikacji}
+
+\paragraph{4c. Diagnostyka.} \texttt{kubectl describe pod} pokazuje węzeł, limity, sondy, źródła konfiguracji i ostatnie
+zdarzenia. \texttt{kubectl top} podaje zużycie zasobów, a \texttt{kubectl exec} uruchamia polecenie w kontenerze. Tu
+potwierdza ono, że aplikacja nie działa jako root.
+
+\shot[0.85]{lab07_11_describe.png}{Najważniejsze informacje z \texttt{describe}, zużycie zasobów i użytkownik w kontenerze}
+
+Żeby sprawdzić diagnostykę na prawdziwym błędzie, uruchomiłem pod z nieistniejącą wersją obrazu. Sam status mówi tylko
+\texttt{ErrImagePull}, a dokładną przyczynę podają zdarzenia w \texttt{describe}.
+
+\shot[0.85]{lab07_12_awaria.png}{Diagnoza celowo zepsutego poda}
+
+\paragraph{4d. Usuwanie zasobów.} Ten krok wykonałem na końcu, po zadaniach dodatkowych. Usunąłem kolejno HPA, Ingress,
+Deploymenty, usługi, ConfigMap, Secret i wolumen. W Namespace został tylko \texttt{kube-root-ca.crt}, który Kubernetes
+tworzy sam. Samo usunięcie Namespace skasowałoby wszystkie te zasoby naraz oprócz PV, który nie należy do żadnej
+przestrzeni nazw.
+
+\shot[0.85]{lab07_15_sprzatanie.png}{Usunięcie wszystkich zasobów projektu}
+
+\subsection{Zadania dodatkowe (punkt 5)}
+
+\paragraph{5a. PersistentVolume i PersistentVolumeClaim.} Dane w kontenerze znikają razem z podem, więc baza zapisuje je na
+wolumenie. PV opisuje miejsce na dysku, a PVC to zgłoszenie zapotrzebowania, którego używa pod.
+\begin{lstlisting}[language=k8s,caption={\texttt{k8s/20-postgres-storage.yaml} (fragment)}]
+kind: PersistentVolume
+spec:
+  capacity: { storage: 1Gi }
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain     # po usunięciu PVC dane zostają
+  storageClassName: lab07-manual
+  hostPath: { path: /var/lab07-postgres }
+\end{lstlisting}
+\texttt{hostPath} to katalog jednego konkretnego węzła, dlatego PV ma też regułę \texttt{nodeAffinity}, która kieruje pod
+z bazą zawsze na ten węzeł. W teście zapisałem notatkę, usunąłem cały Deployment bazy i utworzyłem go ponownie. Notatka
+została. Przetrwała nawet pełne sprzątanie z punktu 4d i ponowne wdrożenie, co wynika z ustawienia \texttt{Retain}.
+
+\shot[0.8]{lab07_09_pv_pvc.png}{Powiązane PV i PVC oraz notatka, która przetrwała usunięcie bazy}
+
+\paragraph{5b. Namespace.} Cały projekt działa w Namespace \texttt{lab07}. Oddziela on nazwy i ułatwia sprzątanie oraz
+nadawanie uprawnień i limitów. Sam z siebie nie blokuje jednak ruchu sieciowego między przestrzeniami, do tego służy
+NetworkPolicy.
+
+\paragraph{5c. Horizontal Pod Autoscaler.} HPA utrzymuje od 3 do 8 replik tak, aby średnie zużycie CPU wynosiło 50\%
+wartości \texttt{requests} (100m na pod). Dane o zużyciu dostarcza metrics-server. Obciążenie wytworzył pod
+z dziesięcioma równoległymi pętlami zapytań.
+
+\shot[0.85]{lab07_13_hpa_wzrost.png}{Pod obciążeniem liczba replik rośnie z 3 do 7, a potem do 8}
+
+Pierwszą reakcję było widać po około 50 s, bo metryki są zbierane co 15 s. Nowe repliki zmniejszyły średnie zużycie
+z 379\% do 192\%, ale nie do celu, ponieważ HPA osiągnął ustawione maksimum. Po zatrzymaniu ruchu liczba replik wróciła
+do trzech po niecałych dwóch minutach. HPA celowo czeka przed zmniejszeniem (tu 60 s, domyślnie 300 s), żeby
+krótka przerwa w ruchu nie powodowała ciągłych zmian.
+
+\shot[0.85]{lab07_14_hpa_spadek.png}{Powrót do 3 replik po zatrzymaniu obciążenia i zdarzenia HPA}
+
+\paragraph{Uruchomienie całości.} Skrypt \texttt{scripts/up.ps1} odtwarza cały projekt jedną komendą. Po sprzątaniu
+z punktu 4d, na istniejącym klastrze, zajęło to 31 s.
+
+\shot[0.6]{lab07_16_github.png}{Repozytorium projektu na GitHub}
+
+\section{Napotkane problemy i rozwiązania}
+\begin{itemize}
+  \item \textbf{Kubelet a cgroup v1.} Docker Desktop na tym komputerze używa cgroup v1, a nowe wersje Kubernetesa domyślnie
+        odmawiają wtedy startu. Problem znałem z Lab4, więc od razu ustawiłem \texttt{failCgroupV1: false}.
+  \item \textbf{\texttt{kind load} nie wgrał obrazów z Docker Hub} (\texttt{content digest not found}). Są one
+        wieloplatformowe, a Docker przechowuje lokalnie tylko wariant dla jednej architektury. Węzły pobrały je
+        bezpośrednio z Docker Hub. Obraz własnej aplikacji wgrał się poprawnie.
+  \item \textbf{Ingress zwracał 404 tuż po utworzeniu.} Kontroler potrzebuje chwili na wczytanie reguł. Po kilku sekundach
+        adresy działały bez żadnych zmian.
+  \item \textbf{NodePort pozornie nie rozkładał ruchu.} \texttt{Invoke-RestMethod} utrzymuje jedno połączenie, a Service
+        wybiera pod dla połączenia, nie dla żądania. Osobne wywołania \texttt{curl} trafiały już do różnych podów.
+\end{itemize}
+
+\section{Wnioski}
+\begin{itemize}
+  \item W Kubernetesie opisuje się stan docelowy, a klaster sam do niego dąży. Dlatego te same pliki służą do pierwszego
+        uruchomienia, zmian i odtworzenia całości.
+  \item Typ Service zależy od odbiorcy: ClusterIP dla komunikacji wewnętrznej, NodePort do prostych testów, a Ingress, gdy
+        kilka aplikacji ma działać pod jednym adresem.
+  \item ConfigMap i Secret oddzielają konfigurację od obrazu, ale zmiana zmiennych środowiskowych wymaga restartu podów.
+        Secret nie jest szyfrowany, więc sam nie zabezpiecza hasła.
+  \item Sondy trzeba dobrać świadomie. Gdyby \texttt{livenessProbe} sprawdzała bazę, jej awaria powodowałaby niepotrzebne
+        restarty wszystkich replik.
+  \item HPA działa z opóźnieniem i tylko w ustawionych granicach. Nie zastąpi więc zapasu mocy na nagły wzrost ruchu.
+  \item \texttt{hostPath} wiąże dane z jednym węzłem i nadaje się tylko do nauki. W prawdziwym klastrze potrzebny jest dysk
+        sieciowy, a baza zwykle działa jako StatefulSet.
+\end{itemize}
+\end{document}
