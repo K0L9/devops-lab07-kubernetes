@@ -1,4 +1,4 @@
-% Sprawozdanie – DevOps, Laboratorium 7 (Kubernetes). Kompilacja: pdflatex x2
+% Sprawozdanie - DevOps, Laboratorium 7 (Kubernetes). Kompilacja: pdflatex x2
 \documentclass[11pt,a4paper]{article}
 \usepackage{../../tools/latex/devops-raport}
 
@@ -42,7 +42,7 @@ Repozytorium & \repolink \\
   \node[b] (np) at (0,1.6) {\texttt{localhost:8087}\\NodePort 30070};
   \node[b] (in) at (0,-0.6) {\texttt{*.localhost:8088}\\Ingress (nginx)};
   \node[b] (svc) at (4.4,1.6) {Service\\\texttt{notes-app}};
-  \node[b] (pods) at (8.2,1.6) {3--8 podów\\Flask (HPA)};
+  \node[b] (pods) at (8.2,1.6) {3-8 podów\\Flask (HPA)};
   \node[b] (adm) at (4.4,-0.6) {Service i pod\\\texttt{adminer}};
   \node[b] (db) at (12.2,1.6) {Service i pod\\\texttt{postgres}};
   \node[b] (pv) at (12.2,-0.6) {PVC $\to$ PV\\1 GiB};
@@ -151,7 +151,7 @@ kubectl -n lab07 create secret generic db-secret --from-env-file=secret.env
 Secret jest domyślnie tylko zakodowany w base64, a nie zaszyfrowany. Kto może go odczytać z klastra, pozna hasło, dlatego
 manifestu z hasłem nie należy umieszczać w git.
 
-\paragraph{3c--d. Użycie i test.} Deployment wczytuje oba zasoby jako zmienne środowiskowe przez \texttt{envFrom}.
+\paragraph{3c-d. Użycie i test.} Deployment wczytuje oba zasoby jako zmienne środowiskowe przez \texttt{envFrom}.
 Endpoint \texttt{/config} zwraca wartości z ConfigMap, a o haśle mówi tylko, że jest ustawione. Jego poprawność potwierdza
 udane połączenie z bazą, widoczne w logach.
 
@@ -167,7 +167,7 @@ stopniowo. Obrazu nie trzeba było budować ponownie.
 
 \subsection{Obsługa kubectl (punkt 4)}
 
-\paragraph{4a--b. Lista podów i logi.} Opcja \texttt{-A} pokazuje pody ze wszystkich przestrzeni nazw, także systemowe.
+\paragraph{4a-b. Lista podów i logi.} Opcja \texttt{-A} pokazuje pody ze wszystkich przestrzeni nazw, także systemowe.
 Logi można czytać z wielu replik naraz, wybierając pody po etykiecie. Widać w nich odpowiedzi 503 z chwili, gdy baza była
 wyłączona podczas testu z punktu 5a.
 
